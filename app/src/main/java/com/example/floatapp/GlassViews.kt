@@ -7,18 +7,12 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.ColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.PixelFormat
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
-import android.graphics.Typeface
-import android.graphics.drawable.Drawable
-import android.os.Handler
-import android.os.Looper
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
@@ -34,6 +28,7 @@ class GlassCircleView(context: Context, private val icon: Int) : View(context) {
         const val TABS = 2
         const val MINUS = 3
         const val CLOSE = 4
+        const val MENU = 5
     }
 
     var active = false
@@ -99,6 +94,11 @@ class GlassCircleView(context: Context, private val icon: Int) : View(context) {
                 c.drawLine(cx + a * 0.8f, cy - a * 0.8f, cx - a * 0.8f, cy + a * 0.8f, ink)
             }
             MINUS -> c.drawLine(cx - a, cy, cx + a, cy, ink)
+            MENU -> {
+                c.drawLine(cx - a, cy - a * 0.6f, cx + a, cy - a * 0.6f, ink)
+                c.drawLine(cx - a, cy, cx + a, cy, ink)
+                c.drawLine(cx - a, cy + a * 0.6f, cx + a * 0.5f, cy + a * 0.6f, ink)
+            }
             TABS -> {
                 rect.set(cx - a, cy - a * 0.35f, cx + a * 0.45f, cy + a)
                 c.drawRoundRect(rect, 3f * d, 3f * d, ink)
@@ -180,125 +180,6 @@ class TabHandleView(context: Context) : View(context) {
     }
 }
 
-class DockItem(val site: Int, val active: Boolean, val plus: Boolean)
-
-// شريط زجاجي لشعارات التطبيقات المفتوحة (ضغطة = تنقل، ضغطة مطولة = إغلاق)
-class DockView(context: Context) : View(context) {
-
-    var items: List<DockItem> = emptyList()
-        set(value) {
-            field = value
-            invalidate()
-        }
-    var onTap: ((Int) -> Unit)? = null
-    var onLong: ((Int) -> Unit)? = null
-
-    private val d = resources.displayMetrics.density
-    private val cell = 40f * d
-    private val gap = 8f * d
-    private val pad = 8f * d
-
-    private val base = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xCC101014.toInt() }
-    private val shine = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 1.2f * d
-    }
-    private val bg = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val cellRim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 1f * d
-        color = 0x55FFFFFF
-    }
-    private val accent = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFFFFFFF.toInt()
-        style = Paint.Style.STROKE
-        strokeWidth = 2f * d
-    }
-    private val plusInk = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-        style = Paint.Style.STROKE
-        strokeWidth = 2f * d
-        strokeCap = Paint.Cap.ROUND
-    }
-    private val rect = RectF()
-
-    private val ui = Handler(Looper.getMainLooper())
-    private var downIdx = -1
-    private var longFired = false
-    private val longRun = Runnable {
-        if (downIdx >= 0) {
-            longFired = true
-            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            onLong?.invoke(downIdx)
-        }
-    }
-
-    fun contentWidth(n: Int): Int = (pad * 2 + n * cell + maxOf(0, n - 1) * gap).toInt()
-    fun contentHeight(): Int = (cell + pad * 2).toInt()
-
-    private fun indexAt(x: Float, y: Float): Int {
-        if (y < 0f || y > height || x < pad) return -1
-        val i = ((x - pad) / (cell + gap)).toInt()
-        return if (i in items.indices) i else -1
-    }
-
-    override fun onTouchEvent(e: MotionEvent): Boolean {
-        when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                downIdx = indexAt(e.x, e.y)
-                longFired = false
-                if (downIdx >= 0) ui.postDelayed(longRun, 550)
-            }
-            MotionEvent.ACTION_UP -> {
-                ui.removeCallbacks(longRun)
-                val i = indexAt(e.x, e.y)
-                if (!longFired && i >= 0 && i == downIdx) onTap?.invoke(i)
-                downIdx = -1
-            }
-            MotionEvent.ACTION_CANCEL -> {
-                ui.removeCallbacks(longRun)
-                downIdx = -1
-            }
-        }
-        return true
-    }
-
-    override fun onDetachedFromWindow() {
-        ui.removeCallbacks(longRun)
-        super.onDetachedFromWindow()
-    }
-
-    override fun onDraw(c: Canvas) {
-        val w = width.toFloat()
-        val h = height.toFloat()
-        rect.set(2f * d, 2f * d, w - 2f * d, h - 2f * d)
-        val rad = rect.height() / 2f
-        c.drawRoundRect(rect, rad, rad, base)
-        shine.shader = LinearGradient(0f, 0f, 0f, h, 0x55FFFFFF, 0x08FFFFFF, Shader.TileMode.CLAMP)
-        c.drawRoundRect(rect, rad, rad, shine)
-        rim.shader = LinearGradient(0f, 0f, w, h, 0xCCFFFFFF.toInt(), 0x22FFFFFF, Shader.TileMode.CLAMP)
-        c.drawRoundRect(rect, rad, rad, rim)
-
-        for ((i, item) in items.withIndex()) {
-            val cx = pad + cell / 2f + i * (cell + gap)
-            val cy = h / 2f
-            val r = cell / 2f - 3f * d
-            bg.shader = LinearGradient(cx, cy - r, cx, cy + r, 0x44FFFFFF, 0x10FFFFFF, Shader.TileMode.CLAMP)
-            c.drawCircle(cx, cy, r, bg)
-            c.drawCircle(cx, cy, r, cellRim)
-            if (item.plus) {
-                val a = 6f * d
-                c.drawLine(cx - a, cy, cx + a, cy, plusInk)
-                c.drawLine(cx, cy - a, cx, cy + a, plusInk)
-            } else {
-                SiteGlyph.draw(c, item.site, cx, cy, r * 0.5f)
-            }
-            if (item.active) c.drawCircle(cx, cy, cell / 2f - 1f * d, accent)
-        }
-    }
-}
-
 // تأثير الغبار المتلاشي: الأيقونة تتفتت إلى جسيمات تتطاير وتتلاشى
 class DustView(context: Context, bmp: Bitmap, private val margin: Int) : View(context) {
 
@@ -370,119 +251,4 @@ class DustView(context: Context, bmp: Bitmap, private val margin: Int) : View(co
             }
         }
     }
-}
-
-// شعارات المواقع مرسومة بالكود بلون فضي زجاجي (بلا صور خارجية)
-object SiteGlyph {
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-    }
-    private val solid = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.DEFAULT_BOLD
-        textAlign = Paint.Align.CENTER
-    }
-    private val rect = RectF()
-    private val path = Path()
-
-    private fun letter(c: Canvas, s: String, cx: Float, cy: Float, size: Float) {
-        text.textSize = size
-        val y = cy - (text.descent() + text.ascent()) / 2f
-        c.drawText(s, cx, y, text)
-    }
-
-    fun draw(c: Canvas, site: Int, cx: Float, cy: Float, r: Float) {
-        val sh = LinearGradient(
-            cx - r, cy - r, cx + r, cy + r,
-            0xFFFFFFFF.toInt(), 0xFFB4B8C0.toInt(), Shader.TileMode.CLAMP
-        )
-        line.shader = sh
-        solid.shader = sh
-        text.shader = sh
-        line.strokeWidth = maxOf(r * 0.17f, 1.3f)
-        when (site) {
-            0 -> {
-                rect.set(cx - r * 0.85f, cy - r * 0.85f, cx + r * 0.85f, cy + r * 0.85f)
-                c.drawRoundRect(rect, r * 0.5f, r * 0.5f, line)
-                c.drawCircle(cx, cy, r * 0.38f, line)
-                c.drawCircle(cx + r * 0.5f, cy - r * 0.5f, r * 0.09f, solid)
-            }
-            1 -> letter(c, "f", cx, cy, r * 2.3f)
-            2 -> {
-                rect.set(cx - r * 0.95f, cy - r * 0.68f, cx + r * 0.95f, cy + r * 0.68f)
-                c.drawRoundRect(rect, r * 0.38f, r * 0.38f, line)
-                path.reset()
-                path.moveTo(cx - r * 0.2f, cy - r * 0.32f)
-                path.lineTo(cx + r * 0.38f, cy)
-                path.lineTo(cx - r * 0.2f, cy + r * 0.32f)
-                path.close()
-                c.drawPath(path, solid)
-            }
-            3 -> {
-                c.drawCircle(cx - r * 0.22f, cy + r * 0.48f, r * 0.32f, line)
-                c.drawLine(cx + r * 0.1f, cy + r * 0.48f, cx + r * 0.1f, cy - r * 0.8f, line)
-                path.reset()
-                path.moveTo(cx + r * 0.1f, cy - r * 0.8f)
-                path.cubicTo(cx + r * 0.1f, cy - r * 0.45f, cx + r * 0.4f, cy - r * 0.3f, cx + r * 0.8f, cy - r * 0.3f)
-                c.drawPath(path, line)
-            }
-            4 -> {
-                c.drawLine(cx - r * 0.75f, cy - r * 0.85f, cx + r * 0.75f, cy + r * 0.85f, line)
-                val w = line.strokeWidth
-                line.strokeWidth = w * 0.55f
-                c.drawLine(cx + r * 0.75f, cy - r * 0.85f, cx - r * 0.75f, cy + r * 0.85f, line)
-                line.strokeWidth = w
-            }
-            5 -> {
-                path.reset()
-                path.moveTo(cx - r * 0.95f, cy - r * 0.05f)
-                path.lineTo(cx + r * 0.95f, cy - r * 0.8f)
-                path.lineTo(cx + r * 0.35f, cy + r * 0.85f)
-                path.lineTo(cx - r * 0.1f, cy + r * 0.12f)
-                path.close()
-                c.drawPath(path, line)
-                c.drawLine(cx - r * 0.1f, cy + r * 0.12f, cx + r * 0.95f, cy - r * 0.8f, line)
-            }
-            6 -> letter(c, "G", cx, cy, r * 2.1f)
-        }
-    }
-}
-
-// مربع زجاجي فضي بداخله شعار الموقع
-class SiteGlassDrawable(private val site: Int) : Drawable() {
-    private val base = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xE0141519.toInt() }
-    private val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val rect = RectF()
-
-    override fun draw(c: Canvas) {
-        val b = bounds
-        val w = b.width().toFloat()
-        if (w <= 0f) return
-        val inset = w * 0.04f
-        rect.set(b.left + inset, b.top + inset, b.right - inset, b.bottom - inset)
-        val rad = rect.width() * 0.28f
-        c.drawRoundRect(rect, rad, rad, base)
-        sheen.shader = LinearGradient(
-            rect.left, rect.top, rect.right, rect.bottom,
-            0x66FFFFFF, 0x0DFFFFFF, Shader.TileMode.CLAMP
-        )
-        c.drawRoundRect(rect, rad, rad, sheen)
-        rim.strokeWidth = maxOf(1.2f, w * 0.02f)
-        rim.shader = LinearGradient(
-            rect.left, rect.top, rect.right, rect.bottom,
-            0xEEFFFFFF.toInt(), 0x33C7CBD1, Shader.TileMode.CLAMP
-        )
-        c.drawRoundRect(rect, rad, rad, rim)
-        SiteGlyph.draw(c, site, rect.centerX(), rect.centerY(), rect.width() * 0.28f)
-    }
-
-    override fun setAlpha(alpha: Int) {}
-
-    override fun setColorFilter(colorFilter: ColorFilter?) {}
-
-    @Deprecated("Deprecated in Java")
-    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }
