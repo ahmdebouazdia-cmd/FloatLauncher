@@ -44,6 +44,8 @@ class MainActivity : Activity() {
     private lateinit var winValue: TextView
     private lateinit var logo: LogoView
     private var logoAnim: ObjectAnimator? = null
+    private var sideOpen = false
+    private var closeSideAction: (() -> Unit)? = null
 
     private val white = 0xFFFFFFFF.toInt()
     private val gray = 0xFF9A9CA3.toInt()
@@ -269,19 +271,22 @@ class MainActivity : Activity() {
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(44), dp(20), dp(36))
+            setPadding(dp(20), dp(58), dp(20), dp(36))
         }
         content.addView(top)
         content.addView(gap(14))
         content.addView(card(row(GlassIconView(this, GlassIconView.SHIELD), statusCol, serviceSwitch)))
         content.addView(gap(22))
-        content.addView(header("التشغيل"))
+        val secOn = header("التشغيل")
+        content.addView(secOn)
         content.addView(card(row(GlassIconView(this, GlassIconView.BOLT), label("الأيقونة العائمة", 17f, white), bubbleSwitch)))
         content.addView(gap(22))
-        content.addView(header("التطبيق الافتراضي"))
+        val secSite = header("التطبيق الافتراضي")
+        content.addView(secSite)
         content.addView(card(siteRow))
         content.addView(gap(22))
-        content.addView(header("الحجم"))
+        val secSize = header("الحجم")
+        content.addView(secSize)
         content.addView(card(
             sliderRow(GlassIconView.EXPAND, "حجم الأيقونة", iconSeek, sizeValue),
             sliderRow(GlassIconView.WINDOWS, "حجم النافذة", winSeek, winValue)
@@ -291,11 +296,78 @@ class MainActivity : Activity() {
 
         val root = FrameLayout(this).apply { layoutDirection = View.LAYOUT_DIRECTION_RTL }
         root.addView(BackgroundView(this), FrameLayout.LayoutParams(match, match))
-        root.addView(ScrollView(this).apply {
+        val scroll = ScrollView(this).apply {
             isFillViewport = true
             overScrollMode = View.OVER_SCROLL_NEVER
             addView(content)
+        }
+        root.addView(scroll)
+
+        // ---- القائمة الجانبية الزجاجية (المؤشر الأبيض السائل) ----
+        val scrim = View(this).apply {
+            setBackgroundColor(0xAA000000.toInt())
+            visibility = View.GONE
+        }
+        root.addView(scrim, FrameLayout.LayoutParams(match, match))
+        fun side(t: String, kind: Int) = SideItem(t) { c, cx, cy, r, dark ->
+            LineIcons.draw(c, kind, cx, cy, r, dark)
+        }
+        val sidebar = LiquidSidebarView(this).apply {
+            visibility = View.GONE
+            items = listOf(
+                side("التشغيل", GlassIconView.BOLT), side("الموقع", GlassIconView.GLOBE),
+                side("الحجم", GlassIconView.EXPAND), side("حول", GlassIconView.INFO)
+            )
+        }
+        root.addView(sidebar, FrameLayout.LayoutParams(wrap, wrap, Gravity.RIGHT or Gravity.CENTER_VERTICAL).apply {
+            rightMargin = dp(10)
         })
+        val menuBtn = GlassCircleView(this, GlassCircleView.MENU)
+        root.addView(menuBtn, FrameLayout.LayoutParams(dp(46), dp(46), Gravity.TOP or Gravity.LEFT).apply {
+            topMargin = dp(10)
+            leftMargin = dp(10)
+        })
+
+        val secs = listOf<View>(secOn, secSite, secSize, tips)
+        var lastSec = 0
+        fun curSection(): Int {
+            val y = scroll.scrollY
+            return secs.indexOfLast { it.top - dp(140) <= y }.coerceAtLeast(0)
+        }
+        fun openSide() {
+            if (sideOpen) return
+            sideOpen = true
+            scrim.alpha = 0f
+            scrim.visibility = View.VISIBLE
+            scrim.animate().alpha(1f).setDuration(240).start()
+            sidebar.visibility = View.VISIBLE
+            sidebar.setExpanded(false, false)
+            lastSec = curSection()
+            sidebar.select(lastSec, false)
+            sidebar.setExpanded(true, true)
+        }
+        fun closeSide() {
+            if (!sideOpen) return
+            sideOpen = false
+            sidebar.setExpanded(false, true) { sidebar.visibility = View.GONE }
+            scrim.animate().alpha(0f).setDuration(240).withEndAction { scrim.visibility = View.GONE }.start()
+        }
+        closeSideAction = { closeSide() }
+        menuBtn.setOnClickListener { if (sideOpen) closeSide() else openSide() }
+        scrim.setOnClickListener { closeSide() }
+        sidebar.onSelect = { i ->
+            scroll.smoothScrollTo(0, maxOf(0, secs[i].top - dp(30)))
+            sidebar.postDelayed({ closeSide() }, 900)
+        }
+        scroll.setOnScrollChangeListener { _, _, _, _, _ ->
+            if (sideOpen) {
+                val k = curSection()
+                if (k != lastSec) {
+                    lastSec = k
+                    sidebar.select(k)
+                }
+            }
+        }
         setContentView(root)
 
         refreshLabels()
@@ -326,6 +398,10 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onBackPressed() {
+        if (sideOpen) closeSideAction?.invoke() else super.onBackPressed()
+    }
+
     override fun onPause() {
         logoAnim?.cancel()
         super.onPause()
@@ -354,76 +430,12 @@ class MainActivity : Activity() {
         winValue.text = "${prefs.getInt(FloatingService.KEY_WIN, FloatingService.DEFAULT_WIN)}%"
     }
 
-    private fun tile(k: Int, selected: Boolean, onClick: () -> Unit): LinearLayout {
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(6), dp(6), dp(6), dp(8))
-        }
-        val box = FrameLayout(this).apply {
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-            if (selected) background = GlassPanelDrawable(dp(24).toFloat())
-        }
-        val img = ImageView(this).apply { setImageDrawable(SiteGlassDrawable(k)) }
-        box.addView(img, FrameLayout.LayoutParams(dp(64), dp(64)))
-        col.addView(box)
-        col.addView(label(FloatingService.SITES[k].first, 12f, if (selected) white else gray).apply {
-            textAlignment = View.TEXT_ALIGNMENT_CENTER
-            setPadding(0, dp(4), 0, 0)
-        })
-        pressable(col, onClick)
-        col.layoutParams = LinearLayout.LayoutParams(dp(94), wrap)
-        return col
-    }
-
     private fun pickSite() {
-        val cur = prefs.getInt(FloatingService.KEY_SITE, 0)
-        val dlg = Dialog(this)
-        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(dp(18), dp(20), dp(18), dp(16))
-            background = GradientDrawable().apply {
-                setColor(0xF2101114.toInt())
-                cornerRadius = dp(28).toFloat()
-            }
-            foreground = GlassPanelDrawable(dp(28).toFloat())
+        showSitePicker(this, prefs.getInt(FloatingService.KEY_SITE, 0)) { k ->
+            prefs.edit().putInt(FloatingService.KEY_SITE, k).apply()
+            refreshLabels()
+            FloatingService.instance?.onSiteChanged()
         }
-        panel.addView(label("اختر الموقع", 18f, white, true))
-        panel.addView(gap(12))
-        val sites = FloatingService.SITES
-        var i = 0
-        while (i < sites.size) {
-            val line = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_HORIZONTAL
-            }
-            for (k in i until minOf(i + 3, sites.size)) {
-                line.addView(tile(k, k == cur) {
-                    prefs.edit().putInt(FloatingService.KEY_SITE, k).apply()
-                    refreshLabels()
-                    FloatingService.instance?.onSiteChanged()
-                    dlg.dismiss()
-                })
-            }
-            panel.addView(line)
-            i += 3
-        }
-        dlg.setContentView(panel)
-        dlg.window?.apply {
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setDimAmount(0.7f)
-            setLayout(dp(330), WindowManager.LayoutParams.WRAP_CONTENT)
-        }
-        panel.alpha = 0f
-        panel.scaleX = 0.9f
-        panel.scaleY = 0.9f
-        dlg.setOnShowListener {
-            panel.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260)
-                .setInterpolator(DecelerateInterpolator()).start()
-        }
-        dlg.show()
     }
 
     private fun startFloating(): Boolean {
