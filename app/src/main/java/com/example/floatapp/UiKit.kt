@@ -190,6 +190,84 @@ class LogoView(context: Context) : View(context) {
     }
 }
 
+// رسم الأيقونات الخطية (للمربعات الزجاجية وللشريط الجانبي)
+object LineIcons {
+    private val d = android.content.res.Resources.getSystem().displayMetrics.density
+    private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.8f * d
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rect = RectF()
+    private val path = Path()
+
+    fun draw(c: Canvas, kind: Int, cx: Float, cy: Float, a: Float, dark: Boolean) {
+        val col = if (dark) 0xFF0E0F12.toInt() else 0xFFF2F3F5.toInt()
+        ink.color = col
+        dot.color = col
+        path.reset()
+        when (kind) {
+            GlassIconView.SHIELD -> {
+                path.moveTo(cx, cy - a)
+                path.lineTo(cx + a * 0.85f, cy - a * 0.55f)
+                path.lineTo(cx + a * 0.85f, cy + a * 0.1f)
+                path.quadTo(cx + a * 0.85f, cy + a * 0.7f, cx, cy + a)
+                path.quadTo(cx - a * 0.85f, cy + a * 0.7f, cx - a * 0.85f, cy + a * 0.1f)
+                path.lineTo(cx - a * 0.85f, cy - a * 0.55f)
+                path.close()
+                path.moveTo(cx - a * 0.35f, cy + a * 0.05f)
+                path.lineTo(cx - a * 0.08f, cy + a * 0.33f)
+                path.lineTo(cx + a * 0.4f, cy - a * 0.2f)
+                c.drawPath(path, ink)
+            }
+            GlassIconView.BOLT -> {
+                path.moveTo(cx + a * 0.2f, cy - a)
+                path.lineTo(cx - a * 0.5f, cy + a * 0.1f)
+                path.lineTo(cx - a * 0.05f, cy + a * 0.1f)
+                path.lineTo(cx - a * 0.2f, cy + a)
+                path.lineTo(cx + a * 0.5f, cy - a * 0.15f)
+                path.lineTo(cx + a * 0.05f, cy - a * 0.15f)
+                path.close()
+                c.drawPath(path, ink)
+            }
+            GlassIconView.GLOBE -> {
+                c.drawCircle(cx, cy, a, ink)
+                rect.set(cx - a * 0.45f, cy - a, cx + a * 0.45f, cy + a)
+                c.drawOval(rect, ink)
+                c.drawLine(cx - a, cy, cx + a, cy, ink)
+                c.drawLine(cx - a * 0.87f, cy - a * 0.5f, cx + a * 0.87f, cy - a * 0.5f, ink)
+                c.drawLine(cx - a * 0.87f, cy + a * 0.5f, cx + a * 0.87f, cy + a * 0.5f, ink)
+            }
+            GlassIconView.EXPAND -> {
+                val e = a * 0.95f
+                val l = a * 0.5f
+                path.moveTo(cx - e, cy - e + l); path.lineTo(cx - e, cy - e); path.lineTo(cx - e + l, cy - e)
+                path.moveTo(cx + e - l, cy - e); path.lineTo(cx + e, cy - e); path.lineTo(cx + e, cy - e + l)
+                path.moveTo(cx + e, cy + e - l); path.lineTo(cx + e, cy + e); path.lineTo(cx + e - l, cy + e)
+                path.moveTo(cx - e + l, cy + e); path.lineTo(cx - e, cy + e); path.lineTo(cx - e, cy + e - l)
+                c.drawPath(path, ink)
+            }
+            GlassIconView.WINDOWS -> {
+                rect.set(cx - a, cy - a * 0.35f, cx + a * 0.45f, cy + a)
+                c.drawRoundRect(rect, 3f * d, 3f * d, ink)
+                rect.set(cx - a * 0.45f, cy - a, cx + a, cy + a * 0.35f)
+                c.drawRoundRect(rect, 3f * d, 3f * d, ink)
+            }
+            GlassIconView.INFO -> {
+                c.drawCircle(cx, cy, a, ink)
+                c.drawCircle(cx, cy - a * 0.45f, 1.2f * d, dot)
+                c.drawLine(cx, cy - a * 0.1f, cx, cy + a * 0.55f, ink)
+            }
+            GlassIconView.PLUS -> {
+                c.drawLine(cx - a * 0.8f, cy, cx + a * 0.8f, cy, ink)
+                c.drawLine(cx, cy - a * 0.8f, cx, cy + a * 0.8f, ink)
+            }
+        }
+    }
+}
+
 // أيقونة خطية داخل مربع زجاجي (مثل إعدادات آيفون)
 class GlassIconView(context: Context, private val kind: Int, private val boxed: Boolean = true) : View(context) {
 
@@ -200,6 +278,7 @@ class GlassIconView(context: Context, private val kind: Int, private val boxed: 
         const val EXPAND = 3
         const val WINDOWS = 4
         const val INFO = 5
+        const val PLUS = 6
     }
 
     private val d = resources.displayMetrics.density
@@ -208,16 +287,7 @@ class GlassIconView(context: Context, private val kind: Int, private val boxed: 
         style = Paint.Style.STROKE
         strokeWidth = 1.2f * d
     }
-    private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFF2F3F5.toInt()
-        style = Paint.Style.STROKE
-        strokeWidth = 1.8f * d
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-    }
-    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF2F3F5.toInt() }
     private val rect = RectF()
-    private val path = Path()
 
     override fun onDraw(c: Canvas) {
         val w = width.toFloat()
@@ -233,60 +303,7 @@ class GlassIconView(context: Context, private val kind: Int, private val boxed: 
             c.drawRoundRect(rect, rad, rad, rim)
         }
         val a = if (boxed) w * 0.26f else w * 0.34f
-        path.reset()
-        when (kind) {
-            SHIELD -> {
-                path.moveTo(cx, cy - a)
-                path.lineTo(cx + a * 0.85f, cy - a * 0.55f)
-                path.lineTo(cx + a * 0.85f, cy + a * 0.1f)
-                path.quadTo(cx + a * 0.85f, cy + a * 0.7f, cx, cy + a)
-                path.quadTo(cx - a * 0.85f, cy + a * 0.7f, cx - a * 0.85f, cy + a * 0.1f)
-                path.lineTo(cx - a * 0.85f, cy - a * 0.55f)
-                path.close()
-                path.moveTo(cx - a * 0.35f, cy + a * 0.05f)
-                path.lineTo(cx - a * 0.08f, cy + a * 0.33f)
-                path.lineTo(cx + a * 0.4f, cy - a * 0.2f)
-                c.drawPath(path, ink)
-            }
-            BOLT -> {
-                path.moveTo(cx + a * 0.2f, cy - a)
-                path.lineTo(cx - a * 0.5f, cy + a * 0.1f)
-                path.lineTo(cx - a * 0.05f, cy + a * 0.1f)
-                path.lineTo(cx - a * 0.2f, cy + a)
-                path.lineTo(cx + a * 0.5f, cy - a * 0.15f)
-                path.lineTo(cx + a * 0.05f, cy - a * 0.15f)
-                path.close()
-                c.drawPath(path, ink)
-            }
-            GLOBE -> {
-                c.drawCircle(cx, cy, a, ink)
-                rect.set(cx - a * 0.45f, cy - a, cx + a * 0.45f, cy + a)
-                c.drawOval(rect, ink)
-                c.drawLine(cx - a, cy, cx + a, cy, ink)
-                c.drawLine(cx - a * 0.87f, cy - a * 0.5f, cx + a * 0.87f, cy - a * 0.5f, ink)
-                c.drawLine(cx - a * 0.87f, cy + a * 0.5f, cx + a * 0.87f, cy + a * 0.5f, ink)
-            }
-            EXPAND -> {
-                val e = a * 0.95f
-                val l = a * 0.5f
-                path.moveTo(cx - e, cy - e + l); path.lineTo(cx - e, cy - e); path.lineTo(cx - e + l, cy - e)
-                path.moveTo(cx + e - l, cy - e); path.lineTo(cx + e, cy - e); path.lineTo(cx + e, cy - e + l)
-                path.moveTo(cx + e, cy + e - l); path.lineTo(cx + e, cy + e); path.lineTo(cx + e - l, cy + e)
-                path.moveTo(cx - e + l, cy + e); path.lineTo(cx - e, cy + e); path.lineTo(cx - e, cy + e - l)
-                c.drawPath(path, ink)
-            }
-            WINDOWS -> {
-                rect.set(cx - a, cy - a * 0.35f, cx + a * 0.45f, cy + a)
-                c.drawRoundRect(rect, 3f * d, 3f * d, ink)
-                rect.set(cx - a * 0.45f, cy - a, cx + a, cy + a * 0.35f)
-                c.drawRoundRect(rect, 3f * d, 3f * d, ink)
-            }
-            INFO -> {
-                c.drawCircle(cx, cy, a, ink)
-                c.drawCircle(cx, cy - a * 0.45f, 1.2f * d, dot)
-                c.drawLine(cx, cy - a * 0.1f, cx, cy + a * 0.55f, ink)
-            }
-        }
+        LineIcons.draw(c, kind, cx, cy, a, false)
     }
 }
 
