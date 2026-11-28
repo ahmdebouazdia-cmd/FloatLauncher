@@ -218,46 +218,54 @@ internal fun FloatingService.toggleMenu() {
     if (menuOpen) closeMenu() else openMenu()
 }
 
-// ------------ شريط التطبيقات ------------
+// ------------ شريط التطبيقات: شريط جانبي زجاجي بمؤشر أبيض سائل ------------
 
-internal fun FloatingService.dockItems(): List<DockItem> {
+internal fun FloatingService.siteItem(site: Int): SideItem {
+    val name = FloatingService.SITES[site].first
+    return SideItem(name) { c, cx, cy, r, dark -> SiteGlyph.draw(c, site, cx, cy, r, dark) }
+}
+
+internal fun FloatingService.dockItems(): List<SideItem> {
     return if (!dockPicker) {
-        val list = tabs.mapIndexed { i, t -> DockItem(t.site, i == current, false) }.toMutableList()
-        if (tabs.size < FloatingService.MAX_TABS) list.add(DockItem(0, false, true))
+        val list = tabs.map { siteItem(it.site) }.toMutableList()
+        if (tabs.size < FloatingService.MAX_TABS) {
+            list.add(SideItem("إضافة تطبيق") { c, cx, cy, r, dark ->
+                LineIcons.draw(c, GlassIconView.PLUS, cx, cy, r, dark)
+            })
+        }
         list
     } else {
-        FloatingService.SITES.indices.map { DockItem(it, false, false) }
+        FloatingService.SITES.indices.map { siteItem(it) }
     }
 }
 
 internal fun FloatingService.ensureDock() {
     if (dockView != null) return
-    dockParams = circleParams(dp(60), dp(56))
-    dockView = DockView(this).also { dv ->
-        dv.onTap = { i -> onDockTap(i) }
+    dockParams = WindowManager.LayoutParams(
+        WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+        PixelFormat.TRANSLUCENT
+    ).apply { gravity = Gravity.TOP or Gravity.START }
+    dockView = LiquidSidebarView(this).also { dv ->
+        dv.onSelect = { i -> onDockTap(i) }
         dv.onLong = { i -> onDockLong(i) }
     }
 }
 
 internal fun FloatingService.refreshDock() {
     val dv = dockView ?: return
-    val dpar = dockParams ?: return
-    val list = dockItems()
-    dv.items = list
-    dpar.width = dv.contentWidth(list.size)
-    dpar.height = dv.contentHeight()
-    if (dockAttached) wm.updateViewLayout(dv, dpar)
+    dv.items = dockItems()
+    dv.select(if (dockPicker) -1 else current)
 }
 
+// الشريط داخل النافذة عند حافتها العلوية اليسرى، كدرج جانبي
 internal fun FloatingService.layoutDock() {
     val wp = winParams ?: return
     val dpar = dockParams ?: return
     val dm = resources.displayMetrics
-    val x = wp.x + (wp.width - dpar.width) / 2
-    var y = wp.y - dpar.height - dp(8)
-    if (y < dp(4)) y = wp.y + wp.height + dp(40)
-    dpar.x = x.coerceIn(0, maxOf(0, dm.widthPixels - dpar.width))
-    dpar.y = y.coerceIn(0, maxOf(0, dm.heightPixels - dpar.height))
+    dpar.x = (wp.x + dp(8)).coerceIn(0, maxOf(0, dm.widthPixels - dp(60)))
+    dpar.y = (wp.y + dp(8)).coerceIn(0, maxOf(0, dm.heightPixels - dp(120)))
     if (dockAttached) dockView?.let { wm.updateViewLayout(it, dpar) }
 }
 
@@ -266,39 +274,37 @@ internal fun FloatingService.showDock(picker: Boolean) {
     ensureDock()
     ui.removeCallbacks(dockRemoveRunnable)
     dockPicker = picker
-    refreshDock()
-    layoutDock()
     val dv = dockView ?: return
     val dpar = dockParams ?: return
+    dv.items = dockItems()
+    layoutDock()
     if (!dockAttached) {
+        dv.setExpanded(false, false)
+        dv.select(if (picker) -1 else current, false)
         wm.addView(dv, dpar)
         dockAttached = true
-        dv.alpha = 0f
-        dv.scaleX = 0.8f
-        dv.scaleY = 0.8f
+    } else {
+        dv.select(if (picker) -1 else current)
     }
-    dv.animate().alpha(1f).scaleX(1f).scaleY(1f)
-        .setStartDelay(0).setDuration(260)
-        .setInterpolator(OvershootInterpolator(1.1f)).start()
+    dv.setExpanded(true, true)
     scheduleHide()
 }
 
+// إغلاق متحرك: ينطوي الشريط إلى حبة أيقونات ثم يُزال
 internal fun FloatingService.hideDock(animated: Boolean) {
     if (!dockAttached) return
     if (!animated) {
         removeDockNow()
         return
     }
-    dockView?.animate()?.alpha(0f)?.scaleX(0.85f)?.scaleY(0.85f)
-        ?.setStartDelay(0)?.setDuration(180)?.setInterpolator(AccelerateInterpolator())?.start()
-    ui.postDelayed(dockRemoveRunnable, 210)
+    dockView?.setExpanded(false, true)
+    ui.postDelayed(dockRemoveRunnable, 380)
 }
 
 internal fun FloatingService.removeDockNow() {
     ui.removeCallbacks(dockRemoveRunnable)
     if (dockAttached) {
         dockView?.let {
-            it.animate().cancel()
             try {
                 wm.removeView(it)
             } catch (e: Exception) {
@@ -312,18 +318,16 @@ internal fun FloatingService.onDockTap(i: Int) {
     if (!dockPicker) {
         if (i < tabs.size) {
             switchTo(i)
-            refreshDock()
         } else {
             dockPicker = true
             refreshDock()
-            layoutDock()
         }
     } else {
         addTab(i)
         dockPicker = false
         refreshDock()
-        layoutDock()
     }
+    layoutDock()
     scheduleHide()
 }
 
