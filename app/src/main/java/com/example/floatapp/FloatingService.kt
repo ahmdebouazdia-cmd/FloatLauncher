@@ -95,7 +95,7 @@ class FloatingService : Service() {
     internal val actionViews = mutableListOf<GlassCircleView>()
     internal val actionParams = mutableListOf<WindowManager.LayoutParams>()
     internal var kbAction: GlassCircleView? = null
-    internal var dockView: DockView? = null
+    internal var dockView: LiquidSidebarView? = null
     internal var dockParams: WindowManager.LayoutParams? = null
     internal var dockAttached = false
     internal var dockPicker = false
